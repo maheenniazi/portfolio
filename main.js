@@ -155,17 +155,16 @@
     const front = fr.front, wink = fr.wink;
     if (!front) return;
 
-    // one frame turns in 3D (smooth, continuous) — no frame-swap "slideshow".
-    // the left/right stills aren't used for the turn; wink overlays for blinks + click.
-    [fr.left, fr.right].forEach((n) => n && (n.style.display = "none"));
-    $$(".avatar-frame", avatar).forEach((n) => (n.style.transition = "none"));
+    // She actually TURNS: we blend the real rendered angles (left / front / right)
+    // by cursor-X for a genuine head-turn, and tilt up/down for cursor-Y.
+    const left = fr.left, right = fr.right;
+    $$(".avatar-frame", avatar).forEach((n) => { n.style.display = ""; n.style.transition = "none"; n.style.opacity = "0"; });
     front.style.opacity = "1";
-    if (wink) wink.style.opacity = "0";
 
-    let tx = 0, ty = 0, sx = 0, sy = 0, winkUntil = 0, funStart = 0, funUntil = 0;
-    const FUN_MS = 900;
-    // track any mouse/trackpad — don't gate on (pointer: fine), which is false
-    // on touch-capable laptops and would stop the head from ever moving.
+    // smooth 0→1 ramp so the front frame holds for small moves, then crossfades out
+    const ss = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (Math.abs(x) - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+
+    let tx = 0, ty = 0, sx = 0, sy = 0, winkUntil = 0;
     if (!reduced) {
       const onMove = (e) => {
         tx = (e.clientX / innerWidth - 0.5) * 2;   // -1 … 1
@@ -174,16 +173,11 @@
       addEventListener("pointermove", onMove, { passive: true });
       addEventListener("mousemove", onMove, { passive: true });
     }
-    const doWink = () => { if (wink) winkUntil = performance.now() + 300; };
-    const doFunny = () => {                                     // click → hop + full 360° spin + wink
-      funStart = performance.now();
-      funUntil = funStart + FUN_MS;
-      winkUntil = funUntil;
-    };
+    const doWink = () => { if (wink) winkUntil = performance.now() + 280; };
     if (!reduced) {
       const stage = $("#stage");
       stage.style.cursor = "pointer";
-      stage.addEventListener("pointerdown", (e) => { if (e.target.closest(".avatar")) doFunny(); });
+      stage.addEventListener("pointerdown", (e) => { if (e.target.closest(".avatar")) doWink(); });
       if (wink) { const blink = () => { doWink(); setTimeout(blink, 5000 + Math.random() * 6000); }; setTimeout(blink, 5000); }
     }
 
@@ -192,29 +186,25 @@
 
     function raf() {
       const now = performance.now();
-      sx += (tx - sx) * 0.09; sy += (ty - sy) * 0.09;          // eased = smooth, no jumps
-      if (inner) inner.style.transform = `translate(${sx * 12}px, ${sy * 9}px)`;
+      sx += (tx - sx) * 0.1; sy += (ty - sy) * 0.1;            // eased = smooth
+      if (inner) inner.style.transform = `translate(${sx * 14}px, ${sy * 10}px)`;
 
-      // head TURNS in 3D to follow the cursor (continuous rotation, not a crossfade)
-      const ry = sx * 32, rx = -sy * 18;                       // yaw / pitch toward cursor
-      const tX = sx * 30, tY = sy * 22;                        // slight drift with it
-      let hop = 0, pop = 1, rz = 0;
+      // tilt the whole bust: small yaw to reinforce the turn, pitch for up/down
+      const ry = sx * 10, rx = sy * 16;
+      avatar.style.transform = `rotateY(${ry}deg) rotateX(${rx}deg)`;
 
-      // click reaction: a hop + full 360° twirl + squash-and-stretch
-      const funny = now < funUntil;
-      if (funny) {
-        const f = (now - funStart) / FUN_MS;                   // 0 … 1
-        rz = 360 * (1 - Math.pow(1 - f, 3));                   // ease-out in-plane spin (always visible)
-        hop = -Math.sin(f * Math.PI) * 54;                     // up, then back down
-        pop = 1 + Math.sin(f * Math.PI) * 0.16;                // grow, then settle
-      }
-      avatar.style.transform =
-        `translate(${tX}px, ${tY + hop}px) rotateY(${ry}deg) rotateX(${rx}deg) rotate(${rz}deg) scale(${pop})`;
-
-      if (wink) {
-        const w = now < winkUntil;
-        wink.style.opacity = w ? "1" : "0";
-        front.style.opacity = w ? "0" : "1";
+      // crossfade the angle frames by cursor-X (the real "turning")
+      const winking = now < winkUntil;
+      if (winking) {
+        wink.style.opacity = "1"; front.style.opacity = "0";
+        if (left) left.style.opacity = "0"; if (right) right.style.opacity = "0";
+      } else {
+        if (wink) wink.style.opacity = "0";
+        const side = ss(0.06, 0.9, sx);           // 0 near centre → 1 at full turn
+        const l = sx < 0 ? side : 0, r = sx > 0 ? side : 0;
+        front.style.opacity = String(1 - side);
+        if (left) left.style.opacity = String(l);
+        if (right) right.style.opacity = String(r);
       }
       requestAnimationFrame(raf);
     }
